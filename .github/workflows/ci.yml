@@ -34,8 +34,8 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Install dependencies
@@ -62,8 +62,8 @@ jobs:
           SERVICES: ec2,iam,s3,secretsmanager,sqs,sts
           DEFAULT_REGION: us-east-1
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "1.9.5"
       - name: Terraform fmt check
@@ -95,16 +95,16 @@ jobs:
   container-trivy-and-helm:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build hardened Docker image
         run: docker build -t event-relay:ci .
       - name: Trivy container vulnerability scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: event-relay:ci
           format: table
           severity: CRITICAL,HIGH
           exit-code: "0"
       - name: Lint Helm chart (Argo Rollouts + NetworkPolicy)
-        uses: azure/setup-helm@v4
+        uses: azure/setup-helm@v5
       - run: helm lint k8s/helm/event-relay
