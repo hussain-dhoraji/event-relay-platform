@@ -1,0 +1,6 @@
+apiVersion: v2
+name: event-relay
+description: Resilient webhook & event delivery platform with Argo Rollouts canary auto-rollback
+type: application
+version: 1.0.0
+appVersion: "1.0.0"

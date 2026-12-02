@@ -1,0 +1,68 @@
+groups:
+  - name: event-relay-slo-burn-rate
+    rules:
+      # 99.9% availability SLO => 0.001 error budget
+      # Fast burn (14.4x): consumes 2% of 30-day budget in 1h
+      - alert: EventRelayErrorBudgetFastBurn
+        expr: |
+          (
+            sum(rate(http_requests_total{status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_requests_total[5m])), 1)
+          ) > (14.4 * 0.001)
+          and
+          (
+            sum(rate(http_requests_total{status=~"5.."}[1h]))
+            /
+            clamp_min(sum(rate(http_requests_total[1h])), 1)
+          ) > (14.4 * 0.001)
+        for: 2m
+        labels:
+          severity: critical
+          slo: availability-99.9
+        annotations:
+          summary: "Event Relay fast error-budget burn (14.4x)"
+          description: "5xx error rate exceeds 1.44% across both 5m and 1h windows; trigger canary rollback or incident response."
+
+      # Slow burn (6x): consumes 5% of 30-day budget in 6h
+      - alert: EventRelayErrorBudgetSlowBurn
+        expr: |
+          (
+            sum(rate(http_requests_total{status=~"5.."}[30m]))
+            /
+            clamp_min(sum(rate(http_requests_total[30m])), 1)
+          ) > (6 * 0.001)
+          and
+          (
+            sum(rate(http_requests_total{status=~"5.."}[6h]))
+            /
+            clamp_min(sum(rate(http_requests_total[6h])), 1)
+          ) > (6 * 0.001)
+        for: 15m
+        labels:
+          severity: warning
+          slo: availability-99.9
+        annotations:
+          summary: "Event Relay slow error-budget burn (6x)"
+          description: "5xx error rate exceeds 0.6% over 30m and 6h windows."
+
+      - alert: EventRelayLatencyP95Breach
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(http_request_duration_seconds_bucket[5m])) by (le)
+          ) > 0.20
+        for: 5m
+        labels:
+          severity: warning
+          slo: latency-p95-200ms
+        annotations:
+          summary: "Event Relay p95 latency exceeds 200ms SLO"
+
+      - alert: EventRelayDLQGrowing
+        expr: increase(relay_events_dead_lettered[10m]) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Dead-Letter Queue depth increased by >10 events in 10 minutes"

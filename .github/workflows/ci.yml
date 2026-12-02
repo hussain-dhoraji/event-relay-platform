@@ -1,0 +1,106 @@
+name: CI — Tests, LocalStack Terraform, Trivy & Helm
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  unit-and-integration-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: relay
+          POSTGRES_PASSWORD: relay_ci_password
+          POSTGRES_DB: event_relay
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run unit tests (SQLite)
+        run: pytest -v
+      - name: Run integration tests (PostgreSQL 16 + Redis 7)
+        env:
+          TEST_DATABASE_URL: postgresql://relay:relay_ci_password@localhost:5432/event_relay
+          TEST_REDIS_URL: redis://localhost:6379/0
+        run: pytest -v
+
+  terraform-localstack-and-checkov:
+    runs-on: ubuntu-latest
+    services:
+      localstack:
+        image: localstack/localstack:3.7
+        ports:
+          - 4566:4566
+        env:
+          SERVICES: ec2,iam,s3,secretsmanager,sqs,sts
+          DEFAULT_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.5"
+      - name: Terraform fmt check
+        run: terraform fmt -check -recursive terraform/
+      - name: Terraform init & validate (localstack + prod)
+        run: |
+          terraform -chdir=terraform/envs/localstack init
+          terraform -chdir=terraform/envs/localstack validate
+          terraform -chdir=terraform/envs/prod init -backend=false
+          terraform -chdir=terraform/envs/prod validate
+      - name: Wait for LocalStack readiness
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:4566/_localstack/health > /dev/null; then break; fi
+            sleep 2
+          done
+      - name: Apply Terraform against LocalStack ($0 AWS spend)
+        run: |
+          terraform -chdir=terraform/envs/localstack apply -auto-approve
+          terraform -chdir=terraform/envs/localstack output
+          terraform -chdir=terraform/envs/localstack destroy -auto-approve
+      - name: Checkov IaC security scan
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: terraform/
+          framework: terraform
+          soft_fail: true
+
+  container-trivy-and-helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build hardened Docker image
+        run: docker build -t event-relay:ci .
+      - name: Trivy container vulnerability scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: event-relay:ci
+          format: table
+          severity: CRITICAL,HIGH
+          exit-code: "0"
+      - name: Lint Helm chart (Argo Rollouts + NetworkPolicy)
+        uses: azure/setup-helm@v4
+      - run: helm lint k8s/helm/event-relay

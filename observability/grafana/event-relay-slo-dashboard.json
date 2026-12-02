@@ -1,0 +1,54 @@
+{
+  "title": "Event Relay Platform — SRE SLO & Delivery Health",
+  "uid": "event-relay-slo",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Availability SLI (5m)",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "expr": "100 * (1 - (sum(rate(http_requests_total{status=~\"5..\"}[5m])) / clamp_min(sum(rate(http_requests_total[5m])), 1)))"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percent", "decimals": 3 } }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "p95 Latency (ms)",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "expr": "1000 * histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ms" } }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Dead-Letter Queue Depth",
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "targets": [{ "expr": "relay_events_dead_lettered" }]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "HTTP Throughput by Status",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "targets": [{ "expr": "sum by (status) (rate(http_requests_total[1m]))" }]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Webhook Deliveries by Outcome",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "targets": [{ "expr": "sum by (outcome) (rate(relay_deliveries_total[1m]))" }]
+    }
+  ]
+}

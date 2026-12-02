@@ -1,0 +1,33 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ .Release.Name }}-slo-gate
+spec:
+  args:
+    - name: service-name
+  metrics:
+    - name: http-5xx-error-rate
+      interval: 30s
+      count: 4
+      successCondition: len(result) == 0 || result[0] < 0.01
+      failureLimit: 1
+      provider:
+        prometheus:
+          address: {{ .Values.prometheus.address }}
+          query: |
+            sum(rate(http_requests_total{status=~"5.."}[2m]))
+            /
+            clamp_min(sum(rate(http_requests_total[2m])), 1)
+    - name: p95-latency-seconds
+      interval: 30s
+      count: 4
+      successCondition: len(result) == 0 || result[0] < 0.20
+      failureLimit: 1
+      provider:
+        prometheus:
+          address: {{ .Values.prometheus.address }}
+          query: |
+            histogram_quantile(
+              0.95,
+              sum(rate(http_request_duration_seconds_bucket[2m])) by (le)
+            )

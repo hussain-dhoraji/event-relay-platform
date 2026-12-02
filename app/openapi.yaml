@@ -1,0 +1,111 @@
+openapi: 3.0.3
+info:
+  title: Event Relay Platform API
+  version: 1.0.0
+  description: Resilient webhook and event delivery engine with transactional outbox, idempotency, rate limiting, DLQ replay, and Prometheus/OpenTelemetry observability.
+paths:
+  /healthz:
+    get:
+      summary: Liveness probe
+      responses:
+        "200":
+          description: Service is alive
+  /readyz:
+    get:
+      summary: Readiness probe verifying PostgreSQL and Redis connectivity
+      responses:
+        "200":
+          description: Service is ready
+        "503":
+          description: Dependency unavailable
+  /metrics:
+    get:
+      summary: Prometheus exposition endpoint for SLI/SLO scraping
+      responses:
+        "200":
+          description: Prometheus text metrics
+  /v1/events:
+    post:
+      summary: Enqueue an event atomically into the transactional outbox
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event_type, target_url, payload]
+              properties:
+                event_type:
+                  type: string
+                  example: cert.expiring
+                target_url:
+                  type: string
+                  format: uri
+                  example: https://hooks.example.com/alerts
+                payload:
+                  type: object
+      responses:
+        "201":
+          description: Event created and enqueued
+        "200":
+          description: Idempotent replay returning existing event
+        "400":
+          description: Missing Idempotency-Key or invalid payload
+        "401":
+          description: Unauthorized
+        "429":
+          description: Tenant rate limit exceeded
+  /v1/events/{event_id}:
+    get:
+      summary: Retrieve event delivery state
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: event_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Event details
+        "404":
+          description: Event not found
+  /v1/dlq:
+    get:
+      summary: List dead-lettered events for authenticated tenant
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Dead-lettered events
+  /v1/dlq/{event_id}/replay:
+    post:
+      summary: Requeue a dead-lettered event for delivery
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: event_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          description: Event requeued to pending
+        "404":
+          description: Event not found in DLQ
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
